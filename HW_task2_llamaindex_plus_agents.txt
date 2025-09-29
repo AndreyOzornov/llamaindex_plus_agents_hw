@@ -1,0 +1,18 @@
+LlamaIndex + Agents Practical - 2
+Enhancing the Resume Analysis System with a ReAct Agent
+Extend your existing resume analysis system (from LlamaIndex first practical task) by integrating
+a ReAct (Reasoning and Acting) agent using LlamaIndex. This agent will interact with multiple tools,
+including a retrieval tool powered by pgvector, to answer user queries about candidates and engage in broader conversations.
+Instructions:
+1) Implement the Retrieval Tool:
+    a. Develop a tool that connects to your vector database and retrieves relevant candidate information based on user queries.
+    b. Ensure the tool returns concise summaries or key information from the retrieved data.
+2) Develop Additional Tools:
+    a. Create at least two more tools to enhance the agent's capabilities.
+    Examples include:
+    • General Knowledge Tool: Allows the agent to answer general questions unrelated to the resumes, enabling broader conversations.
+    • One of Pre-Build tools:
+    https://docs.llamaindex.ai/en/stable/community/integrations/
+3) Integrate the ReAct Agent:
+    a. Utilize LlamaIndex to build an agent that processes user inputs, determines which tool(s) to use, and formulates appropriate responses.
+    b. Incorporate all developed tools into the agent's toolkit, allowing it to fetch information and perform analyses as needed
