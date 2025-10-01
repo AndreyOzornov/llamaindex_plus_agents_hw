@@ -1,14 +1,24 @@
+"""
+Resume Analysis with ReAct Agent
+
+Simple Streamlit application that provides a chat interface for interacting
+with a ReAct agent equipped with multiple tools for candidate search and
+general assistance.
+"""
+
 import os
+from typing import List, Union
+
 import streamlit as st
 from dotenv import load_dotenv
-from typing import List, Union, Dict
+from llama_index.core import Settings
+from llama_index.core.agent import ReActAgent
+from llama_index.embeddings.openai import OpenAIEmbedding
+from llama_index.llms.openai import OpenAI
 from pydantic import BaseModel, Field
 
-from llama_index.core import VectorStoreIndex, Settings, StorageContext, load_index_from_storage
-from llama_index.core.prompts import PromptTemplate
-from llama_index.llms.openai import OpenAI
-from llama_index.embeddings.openai import OpenAIEmbedding
-from llama_index.vector_stores.postgres import PGVectorStore
+# Import all tools from our tools module
+from tools import create_all_tools
 
 load_dotenv()
 
@@ -35,209 +45,95 @@ class Candidate(BaseModel):
     resume_preview: str
     experience_summary: ExperienceSummary
 
-
 # -------------------------------
-# Load Index
+# ReAct Agent Setup
 # -------------------------------
 
 @st.cache_resource(show_spinner=False)
-def get_index() -> VectorStoreIndex:
-    st.info("Loading index...")
-
-    Settings.llm = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
+def create_react_agent() -> ReActAgent:
+    """
+    Create a ReAct agent with all available tools.
+    """
+    # Initialize LLM settings
+    Settings.llm = OpenAI(
+        model="gpt-3.5-turbo",
+        temperature=0.1,
+        api_key=os.getenv("OPENAI_API_KEY")
+    )
     Settings.embed_model = OpenAIEmbedding(
         model="text-embedding-3-small",
         embed_batch_size=100,
         api_key=os.getenv("OPENAI_API_KEY"),
     )
+    
+    # Get all tools from tools module
+    tools = create_all_tools()
+    
+    # Create the ReAct agent with custom system prompt
+    system_prompt = """You are a helpful assistant with access to specialized tools. 
+    
+IMPORTANT: You MUST use the appropriate tools for different types of questions:
+- For questions about finding, searching, or looking for candidates/resumes: use search_candidates
+- For general knowledge questions (explain, what is, compare, how does): use general_knowledge  
+- For current/latest information and trends: use web_search
 
-    vector_store = PGVectorStore.from_params(
-        host="localhost",
-        port=5432,
-        database="vectordb",
-        user="llama",
-        password="llama_pw",
-        table_name="resume_embeddings",
-        embed_dim=1536,
+Always use tools rather than answering directly. Think step by step about which tool is most appropriate for each question."""
+
+    agent = ReActAgent.from_tools(
+        tools=tools,
+        llm=Settings.llm,
+        verbose=True,
+        system_prompt=system_prompt
     )
-
-    storage_context = StorageContext.from_defaults(
-        vector_store=vector_store,
-        persist_dir="./storage",
-    )
-
-    return load_index_from_storage(storage_context)
-
+    
+    return agent
 
 # -------------------------------
-# LLM-based Resume Extraction
-# -------------------------------
-
-@st.cache_data(show_spinner=False)
-def cached_extract_with_llm(text: str) -> ResumeInfo:
-    """Extract structured resume information using LlamaIndex's structured output."""
-    if not isinstance(text, str) or not text.strip():
-        return ResumeInfo()
-
-    # Create a structured prompt template
-    prompt_template = PromptTemplate(
-        """You are a helpful assistant that extracts structured information from resumes.
-
-Extract the following fields from the resume text below:
-- Full Name (if present, or "Unknown" if not found)
-- Profession (the main job title or current/most recent role, or "Unknown" if not clear)
-- Years of commercial experience (sum up all relevant professional experience, estimate if necessary, use 0 if unclear)
-
-Resume text:
-{resume_text}
-
-Please provide accurate information based on the resume content."""
-    )
-
-    try:
-        # Use structured prediction to ensure proper output format
-        result = Settings.llm.structured_predict(
-            output_cls=ResumeInfo,
-            prompt=prompt_template,
-            resume_text=text
-        )
-        return result
-
-    except Exception as e:
-        st.error(f"LLM extraction error: {e}")
-        return ResumeInfo()
-
-
-@st.cache_data(show_spinner=False)
-def generate_experience_summary(text: str) -> ExperienceSummary:
-    """Generate experience summary with strongest skills and professional highlights."""
-    if not isinstance(text, str) or not text.strip():
-        return ExperienceSummary()
-
-    summary_prompt = PromptTemplate(
-        """You are an expert HR analyst. Analyze the following resume and provide a comprehensive summary.
-
-Resume text:
-{resume_text}
-
-Extract and provide:
-1. Strongest Skills: List the candidate's most prominent technical and professional skills
-2. Professional Highlights: Key career achievements, notable projects, and significant experiences
-3. Summary: A brief 2-3 sentence professional summary of the candidate
-
-Focus on concrete skills, measurable achievements, and standout experiences that make this candidate unique."""
-    )
-
-    try:
-        result = Settings.llm.structured_predict(
-            output_cls=ExperienceSummary,
-            prompt=summary_prompt,
-            resume_text=text
-        )
-        return result
-
-    except Exception as e:
-        st.error(f"Experience summary generation error: {e}")
-        return ExperienceSummary()
-
-
-# -------------------------------
-# Retrieve All Candidates
-# -------------------------------
-
-def get_all_candidates(index: VectorStoreIndex, max_candidates: int = 25) -> List[Candidate]:
-    all_nodes = list(index.docstore.docs.values())
-    print(f"Retrieved {len(all_nodes)} nodes from index")
-
-    grouped: Dict[str, List[str]] = {}
-    for node in all_nodes:
-        source = node.metadata.get("filename", "unknown")
-        grouped.setdefault(source, []).append(
-            node.get_content() if hasattr(node, "get_content") else node.text
-        )
-
-    candidates: List[Candidate] = []
-
-    for source, chunks in list(grouped.items())[:max_candidates]:
-        full_resume = "\n".join(chunks)[:4000]  # Truncate to avoid too long prompts
-        extracted_info = cached_extract_with_llm(full_resume)
-        experience_summary = generate_experience_summary(full_resume)
-
-        candidate = Candidate(
-            file_name=source,
-            profession=extracted_info.profession,
-            years_experience=extracted_info.years_experience,
-            resume_preview=full_resume,
-            experience_summary=experience_summary,
-        )
-        candidates.append(candidate)
-
-    return candidates
-
-
-# -------------------------------
-# Streamlit App
+# Streamlit Application
 # -------------------------------
 
 def main():
-    st.title("Candidate Resumes")
-
-    index = get_index()
-    candidates = get_all_candidates(index)
-
-    if not candidates:
-        st.info("No candidates found in the database.")
-        return
-
-    for candidate in candidates:
-        col1, col2 = st.columns([3, 1])
-        with col1:
-            st.subheader(f"📄 {candidate.file_name}")
-            st.write(f"**👔 Profession:** {candidate.profession}")
-            st.write(f"**📅 Years of Experience:** {candidate.years_experience}")
+    st.title("Resume Analysis with ReAct Agent")
+    st.write("Chat with the AI agent to search candidates or ask questions.")
+    
+    # Initialize chat history
+    if "messages" not in st.session_state:
+        st.session_state.messages = []
+    
+    # Initialize agent
+    if "agent" not in st.session_state:
+        with st.spinner("Loading agent..."):
+            try:
+                st.session_state.agent = create_react_agent()
+                st.success("Agent ready!")
+            except Exception as e:
+                st.error(f"Error loading agent: {e}")
+                return
+    
+    # Display chat messages
+    for message in st.session_state.messages:
+        with st.chat_message(message["role"]):
+            st.markdown(message["content"])
+    
+    # Chat input
+    if prompt := st.chat_input("Ask about candidates or any topic..."):
+        # Add user message
+        st.session_state.messages.append({"role": "user", "content": prompt})
+        with st.chat_message("user"):
+            st.markdown(prompt)
         
-        with col2:
-            if st.button(f"View Details", key=f"details_{candidate.file_name}"):
-                st.session_state[f"show_details_{candidate.file_name}"] = True
-
-        if candidate.experience_summary.summary != "No summary available":
-            st.write("**💼 Professional Summary:**")
-            st.info(candidate.experience_summary.summary)
-
-        show_details = st.session_state.get(f"show_details_{candidate.file_name}", False)
-        
-        with st.expander("📋 Detailed Information & Analysis", expanded=show_details):
-            st.subheader("🎯 Experience Summary")
-            
-            if candidate.experience_summary.strongest_skills:
-                st.write("**💪 Strongest Skills:**")
-                for skill in candidate.experience_summary.strongest_skills:
-                    st.write(f"• {skill}")
-            else:
-                st.write("**💪 Strongest Skills:** Not identified")
-            
-            st.write("")
-            
-            if candidate.experience_summary.professional_highlights:
-                st.write("**🌟 Professional Highlights:**")
-                for highlight in candidate.experience_summary.professional_highlights:
-                    st.write(f"• {highlight}")
-            else:
-                st.write("**🌟 Professional Highlights:** Not identified")
-            
-            st.write("")
-            
-            st.subheader("📄 Resume Content")
-            with st.container():
-                st.text_area(
-                    "Full Resume Text",
-                    candidate.resume_preview,
-                    height=300,
-                    key=f"resume_{candidate.file_name}",
-                    disabled=True
-                )
-
-        st.markdown("---")
+        # Get agent response
+        with st.chat_message("assistant"):
+            with st.spinner("Thinking..."):
+                try:
+                    response = st.session_state.agent.chat(prompt)
+                    response_text = str(response)
+                    st.markdown(response_text)
+                    st.session_state.messages.append({"role": "assistant", "content": response_text})
+                except Exception as e:
+                    error_msg = f"Error: {str(e)}"
+                    st.error(error_msg)
+                    st.session_state.messages.append({"role": "assistant", "content": error_msg})
 
 
 if __name__ == "__main__":

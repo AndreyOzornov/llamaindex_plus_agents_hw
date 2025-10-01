@@ -1,90 +1,86 @@
-# Candidate Resume Search Web App
+# Resume Analysis with ReAct Agent
 
-This project ingests a dataset of resumes, indexes them with LlamaIndex and Postgres vector store, and provides a Streamlit web app to search and explore candidate profiles.
+A simple implementation of LlamaIndex + Agents practical task with clean architecture.
 
----
+## Architecture
 
-## Prerequisites
-
-- Python 3.7+
-- Docker
-- OpenAI API key
-- Kaggle API credentials (for dataset download)
-- Required packages (see requirements.txt)
-
----
-
-# Project Setup
-
-Follow these steps to set up the project environment and install the required dependencies.
-
-## Setup Virtual Environment
-
-1. Create a new virtual environment using Python3:
-
-```bash
-python3 -m venv .venv
+```
+app.py          # Streamlit UI and agent setup
+tools.py        # All ReAct agent tools
+├── Retrieval Tool      # Search candidates in database
+├── General Knowledge   # Answer general questions  
+└── Web Search Tool     # Current information
 ```
 
-2. Activate the virtual environment:
+## What it does
 
-```bash
-source .venv/bin/activate
-```
+- **Retrieval Tool**: Searches candidates in the resume database with concise summaries
+- **General Knowledge Tool**: Answers general questions using LLM knowledge
+- **Web Search Tool**: Provides current information
+- **ReAct Agent**: Intelligently combines all tools based on user queries
 
-## Environment Variables
+## Quick Start
 
-Set the following environment variables (in a `.env` file):
-- OPENAI_API_KEY=your_openai_api_key
-
----
-
-## Installation
-
-1. Install the required packages:
-
+1. **Setup environment:**
 ```bash
 pip install -r requirements.txt
 ```
 
-## Dataset Download
+2. **Add OpenAI API key to `.env`:**
+```
+OPENAI_API_KEY=your_key_here
+```
 
-We use the [resume-dataset](https://www.kaggle.com/datasets/snehaanbhawal/resume-dataset) from Kaggle.
-
-To download the dataset programmatically, use the Kaggle API
-
-Make sure you have your Kaggle API credentials configured as per [Kaggle API documentation](https://www.kaggle.com/docs/api).
-
-  1. Execute the following command to Start the docker container:
+3. **Start database:**
 ```bash
 docker-compose up -d
 ```
-  2. Execute the following command to download dataset:  
-```bash
-python3 download_dataset.py
-```
-  3. Execute the following command to initialize the database and insert the data:  
-```bash
-python3 ingestion.py
-```
-  4. Execute the following command to start the server:  
+
+4. **Run the app:**
 ```bash
 streamlit run app.py
 ```
-  5. Open the following URL in your browser:  
-     `http://localhost:8501`
 
-## Notes
+## Usage Examples
 
-- Ensure your Postgres index is created with the correct dimension (1536 for OpenAI embeddings).
-- The ingestion script samples 25 PDFs randomly; adjust as needed.
-- The app uses caching to speed up repeated queries.
-- The LLM extraction prompt can be customized for better accuracy.
+Chat with the agent using these example prompts:
 
----
+### 🔍 Retrieval Tool (Candidate Search)
+The agent will use this tool for queries about finding candidates in the resume database:
 
-## References
+- **Skill-based search**: "Find Python developers with machine learning experience"
+- **Experience level**: "Show me senior software engineers with 5+ years experience"
+- **Technology stack**: "Find candidates who know React and Node.js"
+- **Role-specific**: "Search for data scientists with experience in deep learning"
+- **Industry experience**: "Find developers who have worked in fintech or banking"
+- **Specific skills**: "Show me candidates with AWS and Docker experience"
+- **Language requirements**: "Find developers who know both Python and Java"
 
-- [LlamaIndex Documentation](https://docs.llamaindex.ai/)
-- [OpenAI API](https://platform.openai.com/docs/)
-- [Kaggle API](https://www.kaggle.com/docs/api)
+### 🧠 General Knowledge Tool
+The agent will use this tool for general questions not related to candidate search:
+
+- **Technology concepts**: "What is the difference between supervised and unsupervised learning?"
+- **Programming concepts**: "Explain the difference between REST and GraphQL APIs"
+- **Best practices**: "What are the SOLID principles in software development?"
+- **Industry knowledge**: "What is DevOps and why is it important?"
+- **Technical comparisons**: "Compare React vs Vue.js for frontend development"
+- **Career advice**: "What skills should a junior developer focus on?"
+- **Architecture patterns**: "Explain microservices architecture and its benefits"
+
+### 🌐 Web Search Tool
+The agent will use this tool for queries about current information and trends:
+
+- **Current trends**: "What are the latest AI trends in 2024?"
+- **Technology updates**: "What's new in Python 3.12?"
+- **Market information**: "Current job market trends for software developers"
+- **Recent developments**: "Latest updates in machine learning frameworks"
+- **Industry news**: "Recent developments in cloud computing"
+- **Tool comparisons**: "Current best practices for CI/CD in 2024"
+
+## File Structure
+
+- `app.py` (120 lines) - Clean Streamlit interface and agent setup
+- `tools.py` (220 lines) - All tools in one organized file
+- `requirements.txt` - Dependencies
+- `docker-compose.yaml` - Database setup
+- `.env` - Environment variables
